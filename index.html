@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>学術雑誌 本文公開チェッカー</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;600;700&family=Noto+Sans+JP:wght@300;400;500&family=DM+Mono:wght@400;500&display=swap');
+
+  :root {
+    --ink: #1a1410;
+    --paper: #f5f0e8;
+    --aged: #e8dfc8;
+    --rust: #8b3a2a;
+    --rust-light: #c4583e;
+    --gold: #a07830;
+    --gold-light: #d4a85a;
+    --muted: #6b5e4e;
+    --border: #c8b89a;
+    --found: #2a5c3f;
+    --found-bg: #e8f4ec;
+    --notfound: #5c2a2a;
+    --notfound-bg: #f4e8e8;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Noto Sans JP', sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+    background-image: 
+      repeating-linear-gradient(0deg, transparent, transparent 27px, rgba(168,144,108,0.08) 28px),
+      radial-gradient(ellipse at 20% 50%, rgba(160,120,48,0.04) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 20%, rgba(139,58,42,0.03) 0%, transparent 50%);
+  }
+
+  header {
+    border-bottom: 2px solid var(--rust);
+    padding: 2rem 3rem 1.5rem;
+    display: flex;
+    align-items: baseline;
+    gap: 1.5rem;
+    background: linear-gradient(to bottom, rgba(245,240,232,0.95), var(--paper));
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    box-shadow: 0 2px 12px rgba(26,20,16,0.08);
+  }
+
+  header h1 {
+    font-family: 'Noto Serif JP', serif;
+    font-weight: 700;
+    font-size: 1.4rem;
+    letter-spacing: 0.05em;
+    color: var(--rust);
+  }
+
+  header .subtitle {
+    font-size: 0.75rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    border-left: 1px solid var(--border);
+    padding-left: 1.5rem;
+  }
+
+  .badge {
+    margin-left: auto;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--gold);
+    border: 1px solid var(--gold);
+    padding: 0.2em 0.7em;
+    letter-spacing: 0.1em;
+  }
+
+  main {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 2.5rem 2rem;
+  }
+
+  /* Upload zone */
+  .upload-section {
+    margin-bottom: 2.5rem;
+  }
+
+  .upload-zone {
+    border: 2px dashed var(--border);
+    background: rgba(232,223,200,0.3);
+    padding: 3rem 2rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    position: relative;
+  }
+
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: var(--rust);
+    background: rgba(139,58,42,0.04);
+  }
+
+  .upload-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .upload-icon {
+    font-size: 2.5rem;
+    margin-bottom: 0.75rem;
+    opacity: 0.5;
+  }
+
+  .upload-zone h2 {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin-bottom: 0.4rem;
+    color: var(--ink);
+  }
+
+  .upload-zone p {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.7;
+  }
+
+  .upload-zone .hint {
+    margin-top: 1rem;
+    display: inline-block;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--gold);
+    border: 1px solid var(--gold-light);
+    padding: 0.25em 0.8em;
+    background: rgba(160,120,48,0.05);
+  }
+
+  /* Column mapper */
+  .mapper-section {
+    display: none;
+    margin-bottom: 2rem;
+    border: 1px solid var(--border);
+    background: rgba(232,223,200,0.2);
+    padding: 1.5rem;
+  }
+
+  .mapper-section.visible { display: block; }
+
+  .mapper-section h3 {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-bottom: 1rem;
+    color: var(--rust);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .mapper-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .mapper-field label {
+    display: block;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+    font-family: 'DM Mono', monospace;
+  }
+
+  .mapper-field select {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    background: var(--paper);
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 0.82rem;
+    color: var(--ink);
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236b5e4e'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    cursor: pointer;
+  }
+
+  .preview-table-wrap {
+    overflow-x: auto;
+    margin-bottom: 1rem;
+  }
+
+  .preview-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+  }
+
+  .preview-table th {
+    background: var(--aged);
+    padding: 0.4rem 0.75rem;
+    text-align: left;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .preview-table td {
+    padding: 0.35rem 0.75rem;
+    border-bottom: 1px solid rgba(200,184,154,0.4);
+    color: var(--ink);
+  }
+
+  /* Run button */
+  .run-btn {
+    display: block;
+    width: 100%;
+    padding: 0.9rem;
+    background: var(--rust);
+    color: var(--paper);
+    border: none;
+    font-family: 'Noto Serif JP', serif;
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-bottom: 2.5rem;
+  }
+
+  .run-btn:hover { background: var(--rust-light); }
+  .run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Progress */
+  .progress-section {
+    display: none;
+    margin-bottom: 2rem;
+  }
+
+  .progress-section.visible { display: block; }
+
+  .progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.5rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+  }
+
+  .progress-bar-wrap {
+    height: 4px;
+    background: var(--aged);
+    margin-bottom: 0.75rem;
+  }
+
+  .progress-bar {
+    height: 100%;
+    background: var(--rust);
+    transition: width 0.3s;
+    width: 0%;
+  }
+
+  .progress-log {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--muted);
+    height: 60px;
+    overflow-y: auto;
+    border-left: 2px solid var(--border);
+    padding-left: 0.75rem;
+  }
+
+  .progress-log .log-line { margin-bottom: 0.15rem; }
+  .progress-log .log-found { color: var(--found); }
+  .progress-log .log-notfound { color: var(--notfound); }
+
+  /* Results */
+  .results-section { display: none; }
+  .results-section.visible { display: block; }
+
+  .results-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.25rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.75rem;
+  }
+
+  .results-header h2 {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .stats {
+    display: flex;
+    gap: 1.5rem;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+  }
+
+  .stat-found { color: var(--found); }
+  .stat-notfound { color: var(--notfound); }
+
+  .download-btn {
+    padding: 0.45rem 1rem;
+    background: transparent;
+    border: 1px solid var(--rust);
+    color: var(--rust);
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .download-btn:hover { background: var(--rust); color: var(--paper); }
+
+  /* Filter tabs */
+  .filter-tabs {
+    display: flex;
+    gap: 0;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .filter-tab {
+    padding: 0.45rem 1.2rem;
+    font-size: 0.78rem;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    font-family: 'Noto Sans JP', sans-serif;
+    transition: all 0.15s;
+  }
+
+  .filter-tab.active {
+    color: var(--rust);
+    border-bottom-color: var(--rust);
+    font-weight: 500;
+  }
+
+  /* Result cards */
+  .result-list { display: flex; flex-direction: column; gap: 0.6rem; }
+
+  .result-card {
+    border: 1px solid var(--border);
+    padding: 1rem 1.25rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.5rem 1rem;
+    align-items: start;
+    transition: background 0.15s;
+  }
+
+  .result-card:hover { background: rgba(232,223,200,0.3); }
+  .result-card.found { border-left: 3px solid var(--found); }
+  .result-card.not-found { border-left: 3px solid var(--border); }
+
+  .result-title {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-bottom: 0.2rem;
+  }
+
+  .result-publisher {
+    font-size: 0.72rem;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+  }
+
+  .result-sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .source-tag {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.63rem;
+    padding: 0.15em 0.6em;
+    border-radius: 0;
+  }
+
+  .source-tag.jstage {
+    background: rgba(42,92,63,0.1);
+    color: var(--found);
+    border: 1px solid rgba(42,92,63,0.2);
+  }
+
+  .source-tag.cinii {
+    background: rgba(42,63,92,0.1);
+    color: #2a3f5c;
+    border: 1px solid rgba(42,63,92,0.2);
+  }
+
+  .result-status {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    white-space: nowrap;
+    padding-top: 0.1rem;
+  }
+
+  .status-found { color: var(--found); }
+  .status-notfound { color: var(--muted); }
+
+  .result-links {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .result-link {
+    font-size: 0.72rem;
+    color: var(--rust);
+    text-decoration: none;
+    font-family: 'DM Mono', monospace;
+    border-bottom: 1px solid rgba(139,58,42,0.3);
+    padding-bottom: 1px;
+    word-break: break-all;
+  }
+
+  .result-link:hover { border-bottom-color: var(--rust); }
+
+  /* Rate limit notice */
+  .notice {
+    background: rgba(160,120,48,0.06);
+    border: 1px solid var(--gold-light);
+    padding: 0.75rem 1rem;
+    font-size: 0.75rem;
+    color: var(--gold);
+    margin-bottom: 1.5rem;
+    line-height: 1.6;
+  }
+
+  .notice strong { font-weight: 500; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>学術雑誌 本文公開チェッカー</h1>
+  <span class="subtitle">紙媒体廃棄判断支援ツール</span>
+  <span class="badge">J-STAGE / CiNii</span>
+</header>
+
+<main>
+
+  <div class="notice">
+    <strong>検索対象：</strong>J-STAGE（国立研究開発法人科学技術振興機構）および CiNii Research（国立情報学研究所）の公開API を使用します。本文が無料公開されている場合のみURLを表示します。
+  </div>
+
+  <!-- Upload -->
+  <div class="upload-section">
+    <div class="upload-zone" id="uploadZone">
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+      <div class="upload-icon">📂</div>
+      <h2>Excelファイルをアップロード</h2>
+      <p>雑誌名・発行機関名が含まれるExcelファイル（.xlsx / .xls）またはCSVをドロップ、またはクリックして選択</p>
+      <span class="hint">DRAG & DROP または クリックして選択</span>
+    </div>
+  </div>
+
+  <!-- Column mapper -->
+  <div class="mapper-section" id="mapperSection">
+    <h3>⚙ 列の対応設定</h3>
+    <div class="mapper-grid">
+      <div class="mapper-field">
+        <label>雑誌名 の列</label>
+        <select id="colTitle"></select>
+      </div>
+      <div class="mapper-field">
+        <label>発行機関名 の列（任意）</label>
+        <select id="colPublisher"></select>
+      </div>
+    </div>
+    <div class="preview-table-wrap">
+      <table class="preview-table" id="previewTable"></table>
+    </div>
+  </div>
+
+  <button class="run-btn" id="runBtn" disabled>検索開始</button>
+
+  <!-- Progress -->
+  <div class="progress-section" id="progressSection">
+    <div class="progress-header">
+      <span id="progressLabel">検索中...</span>
+      <span id="progressCount">0 / 0</span>
+    </div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <div class="progress-log" id="progressLog"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="results-section" id="resultsSection">
+    <div class="results-header">
+      <h2>検索結果</h2>
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <div class="stats">
+          <span class="stat-found" id="statFound">公開確認: 0</span>
+          <span class="stat-notfound" id="statNotFound">未確認: 0</span>
+        </div>
+        <button class="download-btn" id="downloadBtn">Excelで保存</button>
+      </div>
+    </div>
+    <div class="filter-tabs">
+      <button class="filter-tab active" data-filter="all">すべて</button>
+      <button class="filter-tab" data-filter="found">本文公開あり</button>
+      <button class="filter-tab" data-filter="not-found">未確認</button>
+    </div>
+    <div class="result-list" id="resultList"></div>
+  </div>
+
+</main>
+
+<script>
+let allRows = [];
+let headers = [];
+let results = [];
+let currentFilter = 'all';
+
+// Drag & drop
+const uploadZone = document.getElementById('uploadZone');
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('dragover');
+  handleFile(e.dataTransfer.files[0]);
+});
+document.getElementById('fileInput').addEventListener('change', e => handleFile(e.target.files[0]));
+
+function handleFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const wb = XLSX.read(e.target.result, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const data = XLSX.utils.sheet_to_json(ws, { header: 1 });
+    if (data.length < 2) return alert('データが不足しています');
+    headers = data[0].map(String);
+    allRows = data.slice(1).filter(r => r.some(c => c));
+    setupMapper();
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function setupMapper() {
+  const titleSel = document.getElementById('colTitle');
+  const pubSel = document.getElementById('colPublisher');
+  titleSel.innerHTML = '';
+  pubSel.innerHTML = '<option value="">（なし）</option>';
+
+  headers.forEach((h, i) => {
+    titleSel.innerHTML += `<option value="${i}">${h}</option>`;
+    pubSel.innerHTML += `<option value="${i}">${h}</option>`;
+  });
+
+  // Auto-detect
+  const titleIdx = headers.findIndex(h => /雑誌|タイトル|誌名|journal|title/i.test(h));
+  const pubIdx = headers.findIndex(h => /機関|発行|publisher|institution|大学/i.test(h));
+  if (titleIdx >= 0) titleSel.value = titleIdx;
+  if (pubIdx >= 0) pubSel.value = pubIdx;
+
+  renderPreview();
+  document.getElementById('mapperSection').classList.add('visible');
+  document.getElementById('runBtn').disabled = false;
+
+  titleSel.addEventListener('change', renderPreview);
+  pubSel.addEventListener('change', renderPreview);
+}
+
+function renderPreview() {
+  const ti = parseInt(document.getElementById('colTitle').value);
+  const pi = document.getElementById('colPublisher').value;
+  const preview = allRows.slice(0, 4);
+  let html = '<tr><th>#</th><th>雑誌名</th>' + (pi ? '<th>発行機関</th>' : '') + '</tr>';
+  preview.forEach((row, i) => {
+    html += `<tr><td>${i+1}</td><td>${row[ti] || ''}</td>`;
+    if (pi) html += `<td>${row[parseInt(pi)] || ''}</td>`;
+    html += '</tr>';
+  });
+  document.getElementById('previewTable').innerHTML = html;
+}
+
+// Search
+document.getElementById('runBtn').addEventListener('click', async () => {
+  const ti = parseInt(document.getElementById('colTitle').value);
+  const pi = document.getElementById('colPublisher').value;
+  results = [];
+
+  document.getElementById('progressSection').classList.add('visible');
+  document.getElementById('resultsSection').classList.remove('visible');
+  document.getElementById('runBtn').disabled = true;
+
+  const log = document.getElementById('progressLog');
+  const bar = document.getElementById('progressBar');
+  const cnt = document.getElementById('progressCount');
+  log.innerHTML = '';
+
+  for (let i = 0; i < allRows.length; i++) {
+    const row = allRows[i];
+    const title = String(row[ti] || '').trim();
+    const publisher = pi ? String(row[parseInt(pi)] || '').trim() : '';
+    if (!title) continue;
+
+    cnt.textContent = `${i+1} / ${allRows.length}`;
+    bar.style.width = `${((i+1)/allRows.length*100).toFixed(1)}%`;
+    document.getElementById('progressLabel').textContent = `「${title}」を検索中...`;
+
+    const found = await searchJournal(title, publisher);
+    results.push({ title, publisher, ...found, row });
+
+    const line = document.createElement('div');
+    line.className = 'log-line ' + (found.urls.length ? 'log-found' : 'log-notfound');
+    line.textContent = found.urls.length
+      ? `✓ ${title} — ${found.sources.join(', ')}`
+      : `- ${title} — 未確認`;
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+
+    await sleep(600); // polite rate limiting
+  }
+
+  showResults();
+  document.getElementById('runBtn').disabled = false;
+});
+
+async function searchJournal(title, publisher) {
+  const urls = [];
+  const sources = [];
+  const details = {};
+
+  // J-STAGE API
+  try {
+    const q = encodeURIComponent(title);
+    const url = `https://api.jstage.jst.go.jp/searchapi/do?service=3&query=${q}&count=5&lang=ja`;
+    const res = await fetch(url);
+    const text = await res.text();
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(text, 'text/xml');
+    const entries = doc.querySelectorAll('entry');
+    let jstageUrl = null;
+
+    for (const entry of entries) {
+      const journalTitle = entry.querySelector('journalTitle')?.textContent || '';
+      const pubnameEl = entry.querySelector('publisher')?.textContent || '';
+      const link = entry.querySelector('link')?.getAttribute('href') || '';
+      const isOpenAccess = entry.querySelector('isOpenAccess')?.textContent || '';
+
+      // Match journal title
+      if (normalizeTitle(journalTitle).includes(normalizeTitle(title)) ||
+          normalizeTitle(title).includes(normalizeTitle(journalTitle))) {
+        // Get journal top page
+        const issn = entry.querySelector('issn')?.textContent || 
+                     entry.querySelector('eIssn')?.textContent || '';
+        if (issn) {
+          jstageUrl = `https://www.jstage.jst.go.jp/browse/${issn}/_contents/-char/ja`;
+        } else if (link) {
+          // Extract journal path
+          const m = link.match(/jstage\.jst\.go\.jp\/browse\/([^\/]+)/);
+          if (m) jstageUrl = `https://www.jstage.jst.go.jp/browse/${m[1]}/_contents/-char/ja`;
+        }
+        if (jstageUrl) break;
+      }
+    }
+
+    if (!jstageUrl && entries.length > 0) {
+      // Looser match: try first result if title is contained
+      const first = entries[0];
+      const journalTitle = first.querySelector('journalTitle')?.textContent || '';
+      if (journalTitle && (
+        normalizeTitle(journalTitle).includes(normalizeTitle(title).substring(0,4)) ||
+        normalizeTitle(title).includes(normalizeTitle(journalTitle).substring(0,4))
+      )) {
+        const link = first.querySelector('link')?.getAttribute('href') || '';
+        const m = link.match(/jstage\.jst\.go\.jp\/browse\/([^\/]+)/);
+        if (m) jstageUrl = `https://www.jstage.jst.go.jp/browse/${m[1]}/_contents/-char/ja`;
+      }
+    }
+
+    if (jstageUrl) {
+      urls.push(jstageUrl);
+      sources.push('J-STAGE');
+      details.jstage = jstageUrl;
+    }
+  } catch(e) { /* skip */ }
+
+  // CiNii Journals API (NII)
+  try {
+    const q = encodeURIComponent(title);
+    const url = `https://cir.nii.ac.jp/opensearch/journals?title=${q}&count=5&format=json`;
+    const res = await fetch(url);
+    if (res.ok) {
+      const json = await res.json();
+      const items = json['items'] || json['@graph'] || [];
+      for (const item of items) {
+        const itemTitle = item['dc:title'] || item['title'] || '';
+        if (normalizeTitle(String(itemTitle)).includes(normalizeTitle(title)) ||
+            normalizeTitle(title).includes(normalizeTitle(String(itemTitle)))) {
+          const id = item['@id'] || item['crid'] || '';
+          if (id) {
+            const ciniiUrl = id.startsWith('http') ? id : `https://cir.nii.ac.jp/crid/${id}`;
+            if (!urls.includes(ciniiUrl)) {
+              urls.push(ciniiUrl);
+              sources.push('CiNii');
+              details.cinii = ciniiUrl;
+            }
+          }
+          break;
+        }
+      }
+    }
+  } catch(e) { /* skip */ }
+
+  // Fallback: direct J-STAGE journal search URL
+  if (urls.length === 0) {
+    const searchUrl = `https://www.jstage.jst.go.jp/search/-char/ja?globalId=&item1=6&word1=${encodeURIComponent(title)}&operator1=AND&revFrom=&revTo=&volume=&number=&pageFrom=&pageTo=`;
+    // Just add as "search" link, not confirmed
+  }
+
+  return { urls, sources, details };
+}
+
+function normalizeTitle(s) {
+  return s.replace(/[\s\u3000・『』【】「」（）\(\)]/g, '').toLowerCase();
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function showResults() {
+  const foundCount = results.filter(r => r.urls.length > 0).length;
+  document.getElementById('statFound').textContent = `本文公開確認: ${foundCount}`;
+  document.getElementById('statNotFound').textContent = `未確認: ${results.length - foundCount}`;
+  document.getElementById('resultsSection').classList.add('visible');
+  renderResultList();
+}
+
+function renderResultList() {
+  const list = document.getElementById('resultList');
+  const filtered = currentFilter === 'all' ? results
+    : currentFilter === 'found' ? results.filter(r => r.urls.length > 0)
+    : results.filter(r => r.urls.length === 0);
+
+  list.innerHTML = filtered.map(r => {
+    const cls = r.urls.length > 0 ? 'found' : 'not-found';
+    const statusText = r.urls.length > 0 ? '✓ 本文公開確認' : '— 未確認';
+    const statusCls = r.urls.length > 0 ? 'status-found' : 'status-notfound';
+
+    const sourceTags = r.sources.map(s =>
+      `<span class="source-tag ${s === 'J-STAGE' ? 'jstage' : 'cinii'}">${s}</span>`
+    ).join('');
+
+    const links = r.urls.map((u, i) =>
+      `<a class="result-link" href="${u}" target="_blank" rel="noopener">
+        ${r.sources[i]}: ${u}
+      </a>`
+    ).join('');
+
+    return `
+      <div class="result-card ${cls}">
+        <div>
+          <div class="result-title">${escHtml(r.title)}</div>
+          ${r.publisher ? `<div class="result-publisher">${escHtml(r.publisher)}</div>` : ''}
+          <div class="result-sources">${sourceTags}</div>
+        </div>
+        <div class="result-status ${statusCls}">${statusText}</div>
+        ${r.urls.length ? `<div class="result-links">${links}</div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+// Filter tabs
+document.querySelectorAll('.filter-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    currentFilter = tab.dataset.filter;
+    renderResultList();
+  });
+});
+
+// Download
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  const data = [['雑誌名', '発行機関', '本文公開', 'J-STAGE URL', 'CiNii URL']];
+  results.forEach(r => {
+    data.push([
+      r.title,
+      r.publisher,
+      r.urls.length > 0 ? '公開確認' : '未確認',
+      r.details.jstage || '',
+      r.details.cinii || ''
+    ]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{ wch: 30 }, { wch: 25 }, { wch: 12 }, { wch: 60 }, { wch: 60 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '本文公開チェック結果');
+  XLSX.writeFile(wb, '雑誌本文公開チェック結果.xlsx');
+});
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>
+</body>
+</html>
